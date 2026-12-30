@@ -47,6 +47,77 @@ package, `test:authentication` is an alias for it. Companion integrations have
 their own test command and are not required to run shared runtime tests.
 There is no generic `npm test` or lint script.
 
+## Local static suite
+
+The local suite checks ESLint, both TypeScript projects, CodeQL, ShellCheck,
+PSScriptAnalyzer, actionlint, Gitleaks, npm audits and the public package-source
+guard. It does not replace the build, runtime tests or browser tests, and it is
+not wired into CI. The first run may report existing findings.
+
+Run all checks from the repository root:
+
+```bash
+bash scripts/static-suite.sh
+```
+
+```powershell
+./scripts/static-suite.ps1
+```
+
+Alternatively, pass the absolute path to either script. Select one or more
+checks by repeating `--tool`; a selection runs only those checks:
+
+```bash
+bash scripts/static-suite.sh --tool lint --tool codeql
+bash scripts/static-suite.sh --tool secrets --history
+```
+
+The PowerShell entry point accepts the same arguments. Names are `lint`,
+`typecheck`, `codeql`, `shellcheck`, `powershell`, `actionlint`, `secrets`,
+`audit`, and `sources`. `--help` lists the options. `--history` adds a scan
+of all Git refs available locally to the secrets check; it cannot reveal
+history absent from a shallow clone. Without it, secrets scanning examines
+tracked working-tree files, including staged additions and unstaged edits,
+but not untracked or ignored files. Symlinked tracked paths cause an error.
+
+Node, npm and Git are required. Install project dependencies with
+`npm ci --ignore-scripts` at the root and in `api`, or explicitly pass `--bootstrap`
+to perform both installs before the selected checks. Bootstrap replaces the
+existing `node_modules` directories and uses the configured npm registry; it
+does not install the external tools. Install these separately and put them on
+`PATH`:
+
+- The [CodeQL bundle](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/scan-from-the-command-line/set-up-codeql-cli);
+  check the [applicable license](https://docs.github.com/en/code-security/concepts/code-scanning/codeql/codeql-cli)
+  before use. The security-and-quality suite includes the extended security
+  suite. The scan analyzes the local source tree, potentially including
+  untracked source files. `scripts/codeql-config.yml` excludes generated
+  output, dependencies, and known local configuration directories.
+- [ShellCheck](https://www.shellcheck.net/), [PowerShell and PSScriptAnalyzer](https://learn.microsoft.com/en-us/powershell/utility-modules/psscriptanalyzer/overview),
+  [actionlint](https://github.com/rhysd/actionlint), and
+  [Gitleaks](https://github.com/gitleaks/gitleaks). PSScriptAnalyzer must
+  be discoverable by `pwsh`, including on Windows.
+
+The runner does not install or update external tools, elevate privileges,
+accept licenses, or upload results. Missing tools fail the selected check.
+All selected checks run even when another fails; the summary distinguishes
+findings, missing tools and execution errors, and any failure returns nonzero.
+CodeQL findings fail regardless of the analyzer's exit code. Temporary
+databases and secrets-scan snapshots are removed after the run. CodeQL SARIF
+is retained in a new OS temporary directory, whose path is printed; it can
+contain source-derived sensitive data, so protect and delete it when finished.
+Gitleaks reports rule, file and line without printing the secret.
+CodeQL uses one thread and a 4096 MB memory target. Set `SDS_CODEQL_RAM_MB`
+to a larger whole number if needed; the minimum accepted value is 2048.
+
+The audit contacts the configured npm registry and sends dependency metadata.
+Like CI, it checks frontend development and production dependencies and API
+production dependencies, fails on high/critical findings, and applies CI's
+frontend withdrawn-advisory exception. Keep that exception aligned with
+`.github/workflows/ci.yml`. ESLint 9 is pinned for the project's Node 22.12
+minimum; it is no longer upstream-supported and should be upgraded when that
+minimum can be raised to a version supported by ESLint 10.
+
 Public source releases use registry-neutral root/API lockfiles: exact versions
 and integrity remain pinned, but registry `resolved` locators are omitted.
 Before installing or releasing a public checkout, run

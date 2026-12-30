@@ -12,6 +12,8 @@ or library configuration:
 - `launcher-common.ps1`: shared Windows launcher prerequisite checks.
 - `launch.mjs`: cross-platform launcher behind `npm run start`/`start:ai` and
   the POSIX `start-securedesignstudio*.sh` wrappers.
+- `static-suite.sh` and `static-suite.ps1`: selectable local static checks,
+  backed by `static-suite.mjs`; see [local static suite](../docs/contributing.md#local-static-suite).
 
 Use the [contributor guide](../docs/contributing.md) and
 [advanced configuration](../docs/advanced-configuration.md). Model files do not
