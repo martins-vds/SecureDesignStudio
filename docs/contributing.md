@@ -52,7 +52,8 @@ There is no generic `npm test` or lint script.
 The local suite checks ESLint, both TypeScript projects, CodeQL, ShellCheck,
 PSScriptAnalyzer, actionlint, Gitleaks, npm audits and the public package-source
 guard. It does not replace the build, runtime tests or browser tests, and it is
-not wired into CI. The first run may report existing findings.
+also run as separate pull-request checks in GitHub Actions. Existing findings
+fail their respective checks; the checks do not change branch protection.
 
 Run all checks from the repository root:
 
@@ -109,6 +110,9 @@ contain source-derived sensitive data, so protect and delete it when finished.
 Gitleaks reports rule, file and line without printing the secret.
 CodeQL uses one thread and a 4096 MB memory target. Set `SDS_CODEQL_RAM_MB`
 to a larger whole number if needed; the minimum accepted value is 2048.
+PR runs upload CodeQL SARIF as an Actions artifact retained for seven days;
+repository Actions artifact access applies. PR secrets checks scan the tracked
+checkout, not Git history.
 
 The audit contacts the configured npm registry and sends dependency metadata.
 Like CI, it checks frontend development and production dependencies and API

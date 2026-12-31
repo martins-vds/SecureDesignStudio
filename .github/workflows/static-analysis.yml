@@ -1,0 +1,118 @@
+name: static analysis
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-analysis-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: "static: ${{ matrix.tool }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [lint, typecheck, codeql, shellcheck, powershell, actionlint, secrets, audit, sources]
+    env:
+      STATIC_TOOL: ${{ matrix.tool }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install app dependencies
+        if: matrix.tool == 'lint' || matrix.tool == 'typecheck'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Install API dependencies
+        if: matrix.tool == 'typecheck'
+        working-directory: api
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Install ShellCheck
+        if: matrix.tool == 'shellcheck' || matrix.tool == 'actionlint'
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/shellcheck.tar.xz"
+          curl --fail --location --silent --show-error --retry 3 \
+            --output "$archive" \
+            https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          printf '%s  %s\n' 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/static-tools"
+          tar -xJOf "$archive" shellcheck-v0.12.0/shellcheck > "$RUNNER_TEMP/static-tools/shellcheck"
+          chmod +x "$RUNNER_TEMP/static-tools/shellcheck"
+          echo "$RUNNER_TEMP/static-tools" >> "$GITHUB_PATH"
+
+      - name: Install actionlint
+        if: matrix.tool == 'actionlint'
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --location --silent --show-error --retry 3 \
+            --output "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/static-tools"
+          tar -xzOf "$archive" actionlint > "$RUNNER_TEMP/static-tools/actionlint"
+          chmod +x "$RUNNER_TEMP/static-tools/actionlint"
+          echo "$RUNNER_TEMP/static-tools" >> "$GITHUB_PATH"
+
+      - name: Install Gitleaks
+        if: matrix.tool == 'secrets'
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --location --silent --show-error --retry 3 \
+            --output "$archive" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/static-tools"
+          tar -xzOf "$archive" gitleaks > "$RUNNER_TEMP/static-tools/gitleaks"
+          chmod +x "$RUNNER_TEMP/static-tools/gitleaks"
+          echo "$RUNNER_TEMP/static-tools" >> "$GITHUB_PATH"
+
+      - name: Install PSScriptAnalyzer
+        if: matrix.tool == 'powershell'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $modulePath = Join-Path $env:RUNNER_TEMP 'psmodules'
+          New-Item -ItemType Directory -Path $modulePath -Force | Out-Null
+          Save-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Repository PSGallery -Path $modulePath -ErrorAction Stop
+          "PSModulePath=$modulePath$([IO.Path]::PathSeparator)$env:PSModulePath" >> $env:GITHUB_ENV
+
+      - name: Install CodeQL bundle
+        if: matrix.tool == 'codeql'
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/codeql-bundle.tar.gz"
+          curl --fail --location --silent --show-error --retry 3 \
+            --output "$archive" \
+            https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.7/codeql-bundle-linux64.tar.gz
+          printf '%s  %s\n' 3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/codeql" >> "$GITHUB_PATH"
+
+      - name: Run static check
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: node scripts/static-suite.mjs --tool "$STATIC_TOOL"
+
+      - name: Upload CodeQL SARIF
+        if: always() && matrix.tool == 'codeql'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codeql-sarif
+          path: ${{ runner.temp }}/sds-codeql-results-*/results.sarif
+          if-no-files-found: ignore
+          retention-days: 7
